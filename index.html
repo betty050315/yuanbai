@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>元白诗互文图谱</title>
+<script src="echarts.min.js"></script>
+<style>
+  :root{
+    --paper:#f3ecdc; --paper2:#ece3cd; --ink:#2c2a26; --ink-light:#6b6558;
+    --bai:#a8825e; --yuan:#5e7d8e; --cinnabar:#b33a3a; --line:#c9bfa8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--paper);color:var(--ink);font-family:"Songti SC","STSong","Noto Serif SC",serif;overflow:hidden}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background:radial-gradient(ellipse at 20% 10%,rgba(94,125,142,.06),transparent 50%),
+               radial-gradient(ellipse at 80% 90%,rgba(168,130,94,.08),transparent 50%)}
+  .app{position:relative;z-index:1;display:flex;flex-direction:column;height:100vh}
+  header{padding:14px 28px;background:linear-gradient(180deg,#efe6d0,#e8ddc2);border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+  header h1{font-size:22px;letter-spacing:6px;font-weight:600}
+  header h1 .accent{color:var(--cinnabar)}
+  header .sub{font-size:12px;color:var(--ink-light);letter-spacing:2px}
+  header .stats{margin-left:auto;display:flex;gap:18px;font-size:12px;color:var(--ink-light)}
+  header .stats b{color:var(--ink);font-size:14px;margin-right:2px}
+  .search{padding:6px 12px;border:1px solid var(--line);border-radius:2px;background:#faf5e8;
+    font-family:inherit;font-size:13px;width:240px;color:var(--ink)}
+  .toolbar{padding:10px 28px;display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+    background:var(--paper2);border-bottom:1px solid var(--line);font-size:13px}
+  .toolbar label{color:var(--ink-light)}
+  .toolbar input[type=range]{width:200px;accent-color:var(--cinnabar)}
+  .toolbar .val{font-weight:600;color:var(--cinnabar);min-width:48px}
+  .toolbar .legend{display:flex;gap:14px;margin-left:auto;align-items:center}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+  .dot.bai{background:var(--bai)} .dot.yuan{background:var(--yuan)}
+  .btn{padding:6px 16px;background:transparent;border:1px solid var(--ink-light);color:var(--ink);
+    cursor:pointer;font-family:inherit;font-size:13px;border-radius:2px}
+  .btn:hover{background:var(--ink);color:var(--paper)}
+  .btn.active{background:var(--ink);color:var(--paper)}
+  main{flex:1;min-height:0;position:relative}
+  #graph{position:absolute;inset:0;width:100%;height:100%}
+  #debug{position:absolute;top:10px;left:10px;z-index:99;background:rgba(255,255,255,.9);
+    border:1px solid #ccc;padding:8px 12px;font-size:12px;font-family:monospace;
+    max-width:600px;color:#333;white-space:pre-wrap}
+  #reader{position:absolute;inset:0;display:none;overflow-y:auto;padding:24px 40px}
+  #reader.show{display:block}
+  #graph.hide{display:none}
+  .reader-head{display:flex;align-items:baseline;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+  .reader-head h2{font-size:20px;letter-spacing:3px}
+  .reader-head .switch{margin-left:auto;display:flex;gap:8px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:32px}
+  @media(max-width:900px){.cols{grid-template-columns:1fr}}
+  .poem{background:#faf5e8;border:1px solid var(--line);padding:20px 24px}
+  .poem h3{font-size:15px;color:var(--ink-light);margin-bottom:14px;letter-spacing:2px}
+  .poem .line{font-size:16px;line-height:2.2;cursor:pointer;padding:0 8px;border-radius:2px;transition:background .15s}
+  .poem .line:hover{background:rgba(168,130,94,.12)}
+  .poem .line.active{background:rgba(179,58,58,.12);color:var(--cinnabar)}
+  .matches{margin-top:18px}
+  .matches h3{font-size:14px;color:var(--ink-light);margin-bottom:10px;letter-spacing:2px}
+  .match{padding:10px 14px;margin-bottom:8px;background:#fdfaf1;border-left:3px solid var(--line);
+    font-size:14px;line-height:1.8}
+  .match:hover{border-left-color:var(--cinnabar)}
+  .match .src{color:var(--ink-light);font-size:12px;margin-bottom:4px}
+  .match .score{float:right;color:var(--cinnabar);font-weight:600;font-size:12px}
+  .back{margin-bottom:16px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>元白诗<span class="accent">互文</span>图谱</h1>
+    <span class="sub">白居易 · 元稹 句级互文关系可视化</span>
+    <input class="search" id="search" placeholder="搜索诗题或诗句…">
+    <div class="stats">
+      <span><b id="s-bai">–</b>白诗</span>
+      <span><b id="s-yuan">–</b>元诗</span>
+      <span><b id="s-inter">–</b>互文对</span>
+    </div>
+  </header>
+  <div class="toolbar">
+    <label>相似度阈值</label>
+    <input type="range" id="threshold" min="7000" max="10000" step="50" value="8500">
+    <span class="val" id="th-val">≥85.0%</span>
+    <div class="legend">
+      <span><span class="dot bai"></span>白居易</span>
+      <span><span class="dot yuan"></span>元稹</span>
+    </div>
+  </div>
+  <main>
+    <div id="graph"></div>
+    <div id="debug">初始化中…</div>
+    <div id="reader">
+      <button class="btn back" onclick="showGraph()">← 返回图谱</button>
+      <div class="reader-head">
+        <h2 id="r-title"></h2>
+        <div class="switch">
+          <button class="btn active" id="btn-bai" onclick="setSide('bai')">以白为主</button>
+          <button class="btn" id="btn-yuan" onclick="setSide('yuan')">以元为主</button>
+        </div>
+      </div>
+      <div class="cols">
+        <div class="poem">
+          <h3 id="left-title"></h3>
+          <div id="left-lines"></div>
+        </div>
+        <div class="matches">
+          <h3>互文对句（按相似度降序）</h3>
+          <div id="match-list"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="data.js"></script>
+<script>
+function dbg(msg){
+  document.getElementById('debug').textContent = msg;
+}
+try{
+  if(typeof echarts === 'undefined'){
+    dbg('❌ echarts.min.js 未加载成功');
+    throw new Error('echarts undefined');
+  }
+  if(!window.POETRY_DATA){
+    dbg('❌ data.js 未加载成功');
+    throw new Error('data missing');
+  }
+  var D = window.POETRY_DATA;
+  var BAI = D.bai, YUAN = D.yuan, INTER = D.inter;
+  document.getElementById('s-bai').textContent = BAI.length;
+  document.getElementById('s-yuan').textContent = YUAN.length;
+  document.getElementById('s-inter').textContent = INTER.length;
+
+  var chart = null;
+  var curMainIdx = null;
+  var curMainIsBai = true;
+  var DEGREE = {};
+
+  function buildGraph(threshold){
+    var degree = {}, links = [], seen = new Set();
+    for(const [bi,bli,yi,yli,score] of INTER){
+      if(score < threshold) continue;
+      const key = 'b'+bi+'y'+yi;
+      if(!seen.has(key)){
+        seen.add(key);
+        links.push({source:'b'+bi, target:'y'+yi, value:score});
+        degree['b'+bi] = (degree['b'+bi]||0)+1;
+        degree['y'+yi] = (degree['y'+yi]||0)+1;
+      }
+    }
+    DEGREE = degree;
+    var nodes = [];
+    var i = 0;
+    Object.keys(degree).forEach(function(k){
+      var isBai = k.charAt(1) === 'b';
+      var idx = parseInt(k.slice(2), 10);
+      var pool = isBai ? BAI : YUAN;
+      var p = pool[idx];
+      if(!p) return;
+      var ang = i * 137.5 * Math.PI / 180;
+      var r = 120 + (i % 20) * 15;
+      nodes.push({
+        id: k, name: p.t,
+        x: Math.cos(ang) * r, y: Math.sin(ang) * r,
+        symbolSize: Math.min(8 + degree[k] * 1.5, 42),
+        category: isBai ? 0 : 1,
+        itemStyle: { color: isBai ? '#a8825e' : '#5e7d8e', opacity: 0.9 },
+        isBai: isBai, idx: idx
+      });
+      i++;
+    });
+
+    return {nodes, links};
+  }
+
+  function renderGraph(threshold){
+    if(!chart) return;
+    var res = buildGraph(threshold); var nodes = res.nodes, links = res.links;
+    dbg('✅ 已渲染：'+nodes.length+' 节点 / '+links.length+' 边（阈值 '+threshold+'）');
+    chart.setOption({
+      backgroundColor:'transparent',
+      tooltip:{formatter: p=> p.dataType==='node'
+        ? p.data.name+'<br/><span style="color:#888">'+(p.data.isBai?'白居易':'元稹')+' · 互文 '+(DEGREE[p.data.id]||0)+' 次</span>'
+        : '相似度 '+(p.data.value/1000).toFixed(1)+'%'},
+      categories:[{name:'白居易'},{name:'元稹'}],
+      series:[{
+        type:'graph', layout:'force', roam:true,
+        force:{ repulsion:80, gravity:.1, edgeLength:[30,80], layoutAnimation:true },
+        draggable:true,
+        label:{ show:true, fontSize:10, color:'#5a544a' },
+        lineStyle:{ color:'#b5a98a', width:.6, opacity:.5 },
+        emphasis:{ lineStyle:{ width:2, color:'#b33a3a' }, label:{ fontWeight:'bold' } },
+        data:nodes, links:links
+      }]
+    }, true);
+  }
+
+  // 直接初始化，不等 window.load
+  const el = document.getElementById('graph');
+  dbg('正在初始化图表，容器尺寸：'+el.offsetWidth+'x'+el.offsetHeight);
+  chart = echarts.init(el);
+  chart.on('click', p=>{
+    if(p.dataType!=='node') return;
+    curMainIsBai = p.data.isBai;
+    curMainIdx = p.data.idx;
+    openReader();
+  });
+  renderGraph(8500);
+  window.addEventListener('resize', ()=>chart.resize());
+
+  document.getElementById('threshold').addEventListener('input', e=>{
+    const v = +e.target.value;
+    document.getElementById('th-val').textContent = '≥'+(v/1000).toFixed(1)+'%';
+    renderGraph(v);
+  });
+
+  function showGraph(){
+    document.getElementById('reader').classList.remove('show');
+    document.getElementById('graph').classList.remove('hide');
+    chart.resize();
+  }
+  function setSide(s){
+    document.getElementById('btn-bai').classList.toggle('active', s==='bai');
+    document.getElementById('btn-yuan').classList.toggle('active', s==='yuan');
+    if(curMainIdx==null) return;
+    for(const [bi,bli,yi,yli,score] of INTER){
+      if(curMainIsBai && bi===curMainIdx){ curMainIsBai=false; curMainIdx=yi; break; }
+      else if(!curMainIsBai && yi===curMainIdx){ curMainIsBai=true; curMainIdx=bi; break; }
+    }
+    openReader();
+  }
+  function openReader(){
+    document.getElementById('graph').classList.add('hide');
+    document.getElementById('reader').classList.add('show');
+    renderReader();
+  }
+  function highlight(ba, bb){
+    const set = new Set([...ba]);
+    return [...bb].map(ch=> set.has(ch)?'<b>'+ch+'</b>':ch).join('');
+  }
+  function renderReader(){
+    const main = curMainIsBai? BAI[curMainIdx] : YUAN[curMainIdx];
+    document.getElementById('r-title').textContent = main.t;
+    document.getElementById('left-title').textContent = (curMainIsBai?'白居易 · ':'元稹 · ')+main.t;
+    const box = document.getElementById('left-lines');
+    box.innerHTML='';
+    main.lines.forEach((line,i)=>{
+      const div = document.createElement('div');
+      div.className='line'; div.textContent = line;
+      div.onclick = ()=>{
+        box.querySelectorAll('.line').forEach(x=>x.classList.remove('active'));
+        div.classList.add('active');
+        renderMatches(i);
+      };
+      box.appendChild(div);
+    });
+    renderMatches(null);
+  }
+  function renderMatches(activeLine){
+    const arr = [];
+    for(const [bi,bli,yi,yli,score] of INTER){
+      if(curMainIsBai && bi===curMainIdx){
+        if(activeLine!=null && bli!==activeLine) continue;
+        arr.push({other:YUAN[yi], otherIsBai:false,
+          mainLine:BAI[bi].lines[bli]||'', otherLine:YUAN[yi].lines[yli]||'', score});
+      } else if(!curMainIsBai && yi===curMainIdx){
+        if(activeLine!=null && yli!==activeLine) continue;
+        arr.push({other:BAI[bi], otherIsBai:true,
+          mainLine:YUAN[yi].lines[yli]||'', otherLine:BAI[bi].lines[bli]||'', score});
+      }
+    }
+    arr.sort((a,b)=>b.score-a.score);
+    const list = document.getElementById('match-list');
+    list.innerHTML = arr.length? '' : '<div style="color:#999;padding:10px">该句无匹配</div>';
+    arr.slice(0,80).forEach(m=>{
+      const div = document.createElement('div');
+      div.className='match';
+      const who = m.otherIsBai?'白居易':'元稹';
+      div.innerHTML = '<div class="src">'+who+' · '+m.other.t+
+        '<span class="score">'+(m.score/1000).toFixed(1)+'%</span></div><div>'+
+        highlight(m.mainLine, m.otherLine)+'</div>';
+      list.appendChild(div);
+    });
+  }
+  document.getElementById('search').addEventListener('keydown', e=>{
+    if(e.key!=='Enter') return;
+    const q = e.target.value.trim(); if(!q) return;
+    let found = null;
+    for(let i=0;i<BAI.length;i++){
+      if(BAI[i].t.includes(q) || BAI[i].l.some(x=>x.includes(q))){ found={isBai:true,idx:i}; break; }
+    }
+    if(!found){
+      for(let i=0;i<YUAN.length;i++){
+        if(YUAN[i].t.includes(q) || YUAN[i].l.some(x=>x.includes(q))){ found={isBai:false,idx:i}; break; }
+      }
+    }
+    if(found){ curMainIsBai=found.isBai; curMainIdx=found.idx; openReader(); }
+    else alert('未找到');
+  });
+}catch(err){
+  dbg('❌ 错误：'+err.message+'\n'+err.stack);
+}
+</script>
+</body>
+</html>
